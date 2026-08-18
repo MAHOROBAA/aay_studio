@@ -12,6 +12,7 @@ type ScenePlanCardProps = {
   title: string
   totalDurationLimit: number
   initialScenes: Scene[]
+  onChange?: (scenes: Scene[]) => void
 }
 
 let sceneIdSeq = 0
@@ -21,12 +22,20 @@ function createSceneId() {
   return `new-scene-${sceneIdSeq}`
 }
 
-function ScenePlanCard({ title, totalDurationLimit, initialScenes }: ScenePlanCardProps) {
+function ScenePlanCard({ title, totalDurationLimit, initialScenes, onChange }: ScenePlanCardProps) {
   const [isEditing, setEditing] = useState(false)
   const [scenes, setScenes] = useState(initialScenes)
 
   const totalDuration = scenes.reduce((sum, scene) => sum + scene.durationSec, 0)
   const isOverLimit = totalDuration > totalDurationLimit
+
+  function updateScenes(updater: (prev: Scene[]) => Scene[]) {
+    setScenes((prev) => {
+      const next = updater(prev)
+      onChange?.(next)
+      return next
+    })
+  }
 
   function handleEditButtonClick() {
     if (isEditing && isOverLimit) {
@@ -36,20 +45,20 @@ function ScenePlanCard({ title, totalDurationLimit, initialScenes }: ScenePlanCa
   }
 
   function handleAddScene() {
-    setScenes((prev) => [...prev, { id: createSceneId(), durationSec: 0, description: '' }])
+    updateScenes((prev) => [...prev, { id: createSceneId(), durationSec: 0, description: '' }])
   }
 
   function handleRemoveScene(id: string) {
-    setScenes((prev) => prev.filter((scene) => scene.id !== id))
+    updateScenes((prev) => prev.filter((scene) => scene.id !== id))
   }
 
   function handleDurationChange(id: string, value: string) {
     const durationSec = Number(value.replace(/[^0-9]/g, '')) || 0
-    setScenes((prev) => prev.map((scene) => (scene.id === id ? { ...scene, durationSec } : scene)))
+    updateScenes((prev) => prev.map((scene) => (scene.id === id ? { ...scene, durationSec } : scene)))
   }
 
   function handleDescriptionChange(id: string, description: string) {
-    setScenes((prev) => prev.map((scene) => (scene.id === id ? { ...scene, description } : scene)))
+    updateScenes((prev) => prev.map((scene) => (scene.id === id ? { ...scene, description } : scene)))
   }
 
   const viewRows = scenes.map((scene, index) => {

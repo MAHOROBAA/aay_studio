@@ -5,13 +5,18 @@ type VideoPreviewProps = {
   height: number
   contentWidth: number
   progressPercent: number
+  videoUrl?: string
 }
 
-function VideoPreview({ width, height, contentWidth, progressPercent }: VideoPreviewProps) {
+function VideoPreview({ width, height, contentWidth, progressPercent, videoUrl }: VideoPreviewProps) {
   return (
     <div className={styles.wrapper} style={{ width }}>
       <div className={styles.frame} style={{ width, height }}>
-        <div className={styles.content} style={{ width: contentWidth, height }} />
+        {videoUrl ? (
+          <video className={styles.content} style={{ width: contentWidth, height }} src={videoUrl} controls />
+        ) : (
+          <div className={styles.content} style={{ width: contentWidth, height }} />
+        )}
       </div>
       <div className={styles.controls}>
         <div className={styles.progressTrack}>

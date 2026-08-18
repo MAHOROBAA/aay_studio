@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import Button from '../components/common/Button/Button'
 import InfoCard from '../components/common/InfoCard/InfoCard'
-import ScenePlanCard from '../components/common/ScenePlanCard/ScenePlanCard'
+import ScenePlanCard, { type Scene } from '../components/common/ScenePlanCard/ScenePlanCard'
 import InsufficientCreditPopup from '../components/common/InsufficientCreditPopup/InsufficientCreditPopup'
 import { CURRENT_CREDIT_BALANCE } from '../mocks/credit'
 import { trackCreditInsufficient, trackVideoCreationStarted } from '../lib/analytics'
@@ -46,8 +46,17 @@ const GENERATION_ITEMS = [
   { label: '생성 후 잔액', value: '1,476크레딧' },
 ]
 
+type IncomingState = {
+  scenes?: Scene[]
+  characterReferenceObjectKeys?: string[]
+}
+
 function CreateSettingsPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const incomingState = (location.state as IncomingState | null) ?? {}
+  const initialScenes = incomingState.scenes && incomingState.scenes.length > 0 ? incomingState.scenes : SCENES
+  const [currentScenes, setCurrentScenes] = useState<Scene[]>(initialScenes)
   const [isInsufficientOpen, setInsufficientOpen] = useState(false)
 
   function handleGenerate() {
@@ -66,7 +75,16 @@ function CreateSettingsPage() {
       ratio: OUTPUT_ITEMS[1].value,
       estimatedCreditAmount: REQUIRED_CREDIT,
     })
-    navigate('/create/generating', { state: { flow: 'story', duration: OUTPUT_ITEMS[2].value, ratio: OUTPUT_ITEMS[1].value } })
+    navigate('/create/generating', {
+      state: {
+        flow: 'story',
+        duration: OUTPUT_ITEMS[2].value,
+        ratio: OUTPUT_ITEMS[1].value,
+        startedAt: Date.now(),
+        scenes: currentScenes,
+        characterReferenceObjectKeys: incomingState.characterReferenceObjectKeys,
+      },
+    })
   }
 
   return (
@@ -114,7 +132,12 @@ function CreateSettingsPage() {
         <div className={styles.columns}>
           <div className={styles.mainColumn}>
             <InfoCard title="연출 방향" items={DIRECTION_ITEMS} editable />
-            <ScenePlanCard title="장면 구성" totalDurationLimit={20} initialScenes={SCENES} />
+            <ScenePlanCard
+              title="장면 구성"
+              totalDurationLimit={20}
+              initialScenes={initialScenes}
+              onChange={setCurrentScenes}
+            />
             <InfoCard title="오디오 구성" items={AUDIO_ITEMS} editable />
           </div>
 

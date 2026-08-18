@@ -84,6 +84,7 @@ export type GenerationJobSummary = {
   status: GenerationJobStatus
   errorMessage?: string
   downloadUrl?: string
+  objectKey?: string
 }
 
 export type RenderContentInput = {

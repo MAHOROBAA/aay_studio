@@ -67,7 +67,9 @@ function CreateFreeBriefPage() {
       ratio: OUTPUT_ITEMS[1].value,
       estimatedCreditAmount: REQUIRED_CREDIT,
     })
-    navigate('/create/generating', { state: { flow: 'free', duration: OUTPUT_ITEMS[2].value, ratio: OUTPUT_ITEMS[1].value } })
+    navigate('/create/generating', {
+      state: { flow: 'free', duration: OUTPUT_ITEMS[2].value, ratio: OUTPUT_ITEMS[1].value, startedAt: Date.now() },
+    })
   }
 
   return (

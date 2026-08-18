@@ -5,6 +5,8 @@ import Dropdown from '../components/common/Dropdown/Dropdown'
 import CharacterCreatePopup, { type NewCharacter } from '../components/common/CharacterCreatePopup/CharacterCreatePopup'
 import PlatformChannelField from '../components/common/PlatformChannelField/PlatformChannelField'
 import { AlertPopup } from '../components/common/Popup'
+import type { Scene } from '../components/common/ScenePlanCard/ScenePlanCard'
+import { generateStory, generateWorld } from '../lib/aiApi'
 import styles from './CreateStorySetupPage.module.scss'
 
 type CharacterCreateTarget = 'protagonist' | 'supporting'
@@ -29,17 +31,25 @@ const PREVIOUS_STORIES = [
   { id: 's2', title: '사라진 점심 도시락' },
 ]
 
-const WORLD_RECOMMENDATION =
-  '작은 동물들이 사람들과 함께 일하는 평범한 회사예요. 체구 차이에서 생기는 소소한 사건과 직장 생활을 옴니버스 형식으로 다뤄요.'
-
-const STORY_RECOMMENDATION = '처음 회사에 출근한 캐릭터가 거대한 사무용품 사이에서 자기 자리를 찾아가는 이야기예요.'
+function formatWorldDraft(world: Awaited<ReturnType<typeof generateWorld>>): string {
+  return [
+    world.description,
+    world.timeBackground && `시대 배경: ${world.timeBackground}`,
+    world.spaceBackground && `공간 배경: ${world.spaceBackground}`,
+    world.rules && `규칙: ${world.rules}`,
+    world.restrictions && `제약: ${world.restrictions}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
 
 function CreateStorySetupPage() {
   const navigate = useNavigate()
-  const [protagonist, setProtagonist] = useState<string | null>(null)
-  const [supportingCast, setSupportingCast] = useState<string[]>([])
+  const [protagonistCharacter, setProtagonistCharacter] = useState<NewCharacter | null>(null)
+  const [supportingCharacters, setSupportingCharacters] = useState<NewCharacter[]>([])
   const [createTarget, setCreateTarget] = useState<CharacterCreateTarget | null>(null)
   const [isCreatedAlertOpen, setCreatedAlertOpen] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const [activeStepId, setActiveStepId] = useState(STEPS[0].id)
 
@@ -52,19 +62,20 @@ function CreateStorySetupPage() {
   const [selectedStoryId, setSelectedStoryId] = useState('')
   const [storyDraft, setStoryDraft] = useState('')
   const [isStoryRecommending, setStoryRecommending] = useState(false)
+  const [isProceeding, setProceeding] = useState(false)
 
   function handleCreateCharacter(character: NewCharacter) {
     if (createTarget === 'supporting') {
-      setSupportingCast((prev) => [...prev, character.name])
+      setSupportingCharacters((prev) => [...prev, character])
     } else {
-      setProtagonist(character.name)
+      setProtagonistCharacter(character)
     }
     setCreateTarget(null)
     setCreatedAlertOpen(true)
   }
 
-  const protagonistOptions = protagonist
-    ? [{ label: protagonist, value: protagonist }]
+  const protagonistOptions = protagonistCharacter
+    ? [{ label: protagonistCharacter.name, value: protagonistCharacter.name }]
     : [{ label: '캐릭터 선택', value: '' }]
 
   function handleSelectNewWorld() {
@@ -72,20 +83,34 @@ function CreateStorySetupPage() {
     setStoryMode((prev) => (prev === 'continue' ? 'new' : prev))
   }
 
-  function handleRecommendWorld() {
+  async function handleRecommendWorld() {
+    if (!worldDraft.trim()) {
+      return
+    }
     setWorldRecommending(true)
-    window.setTimeout(() => {
-      setWorldDraft(WORLD_RECOMMENDATION)
+    try {
+      const world = await generateWorld(worldDraft.trim())
+      setWorldDraft(formatWorldDraft(world))
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '세계관 추천에 실패했어요.')
+    } finally {
       setWorldRecommending(false)
-    }, 700)
+    }
   }
 
-  function handleRecommendStory() {
+  async function handleRecommendStory() {
+    if (!storyDraft.trim()) {
+      return
+    }
     setStoryRecommending(true)
-    window.setTimeout(() => {
-      setStoryDraft(STORY_RECOMMENDATION)
+    try {
+      const story = await generateStory(storyDraft.trim(), worldDraft.trim() || undefined)
+      setStoryDraft(`${story.title}\n${story.summary}`)
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '스토리 추천에 실패했어요.')
+    } finally {
       setStoryRecommending(false)
-    }, 700)
+    }
   }
 
   const isContinueDisabled = worldMode === 'new'
@@ -93,6 +118,34 @@ function CreateStorySetupPage() {
   function handleStepClick(stepId: string) {
     setActiveStepId(stepId)
     document.getElementById(stepId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  async function handleProceedToSettings() {
+    const characterReferenceObjectKeys = [protagonistCharacter, ...supportingCharacters]
+      .map((character) => character?.imageObjectKey)
+      .filter((objectKey): objectKey is string => Boolean(objectKey))
+
+    if (worldMode !== 'new' || storyMode !== 'new' || !storyDraft.trim()) {
+      // 기존 세계관/스토리를 선택한 경우 실제 텍스트가 없어 장면을 생성할 수 없다 —
+      // CreateSettingsPage의 기존 목업 장면 구성으로 폴백한다.
+      navigate('/create/settings', { state: { characterReferenceObjectKeys } })
+      return
+    }
+
+    setProceeding(true)
+    try {
+      const story = await generateStory(storyDraft.trim(), worldDraft.trim() || undefined)
+      const scenes: Scene[] = story.scenes.map((scene) => ({
+        id: `scene-${scene.order}`,
+        durationSec: scene.duration,
+        description: scene.description,
+      }))
+      navigate('/create/settings', { state: { scenes, characterReferenceObjectKeys } })
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '스토리 생성에 실패했어요.')
+    } finally {
+      setProceeding(false)
+    }
   }
 
   return (
@@ -107,6 +160,12 @@ function CreateStorySetupPage() {
         title="캐릭터를 만들었어요."
         description="새로 만든 캐릭터가 선택됐어요."
         onConfirm={() => setCreatedAlertOpen(false)}
+      />
+      <AlertPopup
+        isOpen={errorMessage !== null}
+        title="요청을 처리하지 못했어요."
+        description={errorMessage ?? undefined}
+        onConfirm={() => setErrorMessage(null)}
       />
 
       <div className={styles.content}>
@@ -132,7 +191,7 @@ function CreateStorySetupPage() {
                 hideLabel
                 className={styles.characterSelect}
                 options={protagonistOptions}
-                value={protagonist ?? ''}
+                value={protagonistCharacter?.name ?? ''}
                 onChange={() => {}}
               />
             </div>
@@ -148,7 +207,9 @@ function CreateStorySetupPage() {
               </svg>
               캐릭터 추가
             </button>
-            {supportingCast.length > 0 && <p className={styles.supportingCastList}>{supportingCast.join(', ')}</p>}
+            {supportingCharacters.length > 0 && (
+              <p className={styles.supportingCastList}>{supportingCharacters.map((character) => character.name).join(', ')}</p>
+            )}
           </div>
         </section>
 
@@ -191,7 +252,12 @@ function CreateStorySetupPage() {
                 onChange={(event) => setWorldDraft(event.target.value)}
               />
               <div className={styles.textareaFooter}>
-                <Button type="button" variant="secondary" disabled={isWorldRecommending} onClick={handleRecommendWorld}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isWorldRecommending || !worldDraft.trim()}
+                  onClick={handleRecommendWorld}
+                >
                   {isWorldRecommending ? '추천 중...' : 'N크레딧으로 AI 추천'}
                 </Button>
                 <p className={styles.textareaCounter}>{worldDraft.length} / 1,000</p>
@@ -236,7 +302,12 @@ function CreateStorySetupPage() {
                 onChange={(event) => setStoryDraft(event.target.value)}
               />
               <div className={styles.textareaFooter}>
-                <Button type="button" variant="secondary" disabled={isStoryRecommending} onClick={handleRecommendStory}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isStoryRecommending || !storyDraft.trim()}
+                  onClick={handleRecommendStory}
+                >
                   {isStoryRecommending ? '추천 중...' : 'N크레딧으로 AI 추천'}
                 </Button>
                 <p className={styles.textareaCounter}>{storyDraft.length} / 500</p>
@@ -263,8 +334,8 @@ function CreateStorySetupPage() {
         </section>
 
         <div className={styles.actions}>
-          <Button type="button" variant="primary" onClick={() => navigate('/create/settings')}>
-            AI 기획 만들기 →
+          <Button type="button" variant="primary" disabled={isProceeding} onClick={handleProceedToSettings}>
+            {isProceeding ? '기획 만드는 중...' : 'AI 기획 만들기 →'}
           </Button>
         </div>
       </div>

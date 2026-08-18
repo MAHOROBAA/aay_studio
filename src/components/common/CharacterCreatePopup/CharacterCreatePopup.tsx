@@ -1,15 +1,24 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import Button from '../Button/Button'
 import { trackCharacterCreated } from '../../../lib/analytics'
+import { generateCharacterImage, requestUploadUrl, uploadFileToR2 } from '../../../lib/aiApi'
 import styles from './CharacterCreatePopup.module.scss'
 
 type CreateMode = 'description' | 'image'
 type ImageState = 'idle' | 'loading' | 'ready'
 
+type RefImage = {
+  id: string
+  label: string
+  objectKey?: string
+}
+
 export type NewCharacter = {
   name: string
   summary: string
   imageInfo: string
+  imageObjectKey?: string
+  referenceImageObjectKeys: string[]
 }
 
 type CharacterCreatePopupProps = {
@@ -24,8 +33,14 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
   const [description, setDescription] = useState('')
   const [traits, setTraits] = useState('')
   const [repImageState, setRepImageState] = useState<ImageState>('idle')
-  const [refImages, setRefImages] = useState<string[]>([])
+  const [repImageError, setRepImageError] = useState<string | null>(null)
+  const [repImageObjectKey, setRepImageObjectKey] = useState<string | undefined>(undefined)
+  const [repImageUrl, setRepImageUrl] = useState<string | undefined>(undefined)
+  const [refImages, setRefImages] = useState<RefImage[]>([])
+  const [isRefImageUploading, setRefImageUploading] = useState(false)
+  const [refImageError, setRefImageError] = useState<string | null>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
+  const refImageInputRef = useRef<HTMLInputElement>(null)
 
   if (!isOpen) {
     return null
@@ -37,7 +52,11 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
     setDescription('')
     setTraits('')
     setRepImageState('idle')
+    setRepImageError(null)
+    setRepImageObjectKey(undefined)
+    setRepImageUrl(undefined)
     setRefImages([])
+    setRefImageError(null)
   }
 
   function handleClose() {
@@ -45,9 +64,22 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
     onClose()
   }
 
-  function handleGenerateRepImage() {
+  async function handleGenerateRepImage() {
+    if (!description.trim()) {
+      return
+    }
     setRepImageState('loading')
-    window.setTimeout(() => setRepImageState('ready'), 600)
+    setRepImageError(null)
+    try {
+      const referenceImageKey = refImages.find((refImage) => refImage.objectKey)?.objectKey
+      const result = await generateCharacterImage(description.trim(), referenceImageKey)
+      setRepImageObjectKey(result.objectKey)
+      setRepImageUrl(result.downloadUrl)
+      setRepImageState('ready')
+    } catch (error) {
+      setRepImageState('idle')
+      setRepImageError(error instanceof Error ? error.message : '이미지 생성에 실패했어요.')
+    }
   }
 
   function handleUploadRepImage(event: ChangeEvent<HTMLInputElement>) {
@@ -65,7 +97,29 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
     if (refImages.length >= 3) {
       return
     }
-    setRefImages((prev) => [...prev, `참고 이미지 ${prev.length + 1}`])
+    setRefImages((prev) => [...prev, { id: crypto.randomUUID(), label: `참고 이미지 ${prev.length + 1}` }])
+  }
+
+  async function handleUploadRefImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || refImages.length >= 3) {
+      return
+    }
+    setRefImageUploading(true)
+    setRefImageError(null)
+    try {
+      const { objectKey, uploadUrl } = await requestUploadUrl(
+        `characters/ref-${Date.now()}-${file.name}`,
+        file.type,
+      )
+      await uploadFileToR2(uploadUrl, file)
+      setRefImages((prev) => [...prev, { id: crypto.randomUUID(), label: file.name, objectKey }])
+    } catch (error) {
+      setRefImageError(error instanceof Error ? error.message : '이미지 업로드에 실패했어요.')
+    } finally {
+      setRefImageUploading(false)
+    }
   }
 
   function handleSubmit() {
@@ -76,6 +130,10 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
       name: name.trim(),
       summary: description.trim(),
       imageInfo: refImages.length > 0 ? `참고 이미지 ${refImages.length}장` : '대표 이미지 1장',
+      imageObjectKey: repImageObjectKey,
+      referenceImageObjectKeys: refImages
+        .map((refImage) => refImage.objectKey)
+        .filter((objectKey): objectKey is string => Boolean(objectKey)),
     })
     trackCharacterCreated()
     resetForm()
@@ -167,13 +225,17 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
               <p className={styles.label}>대표 이미지</p>
               <div className={styles.imageBox}>
                 {repImageState === 'ready' ? (
-                  <p className={styles.imageReadyLabel}>이미지 생성 완료</p>
+                  <>
+                    {repImageUrl && <img src={repImageUrl} alt="생성된 캐릭터 이미지" className={styles.imagePreview} />}
+                    <p className={styles.imageReadyLabel}>이미지 생성 완료</p>
+                  </>
                 ) : (
                   <>
                     <p className={styles.imageHint}>입력한 설명을 바탕으로 이미지를 생성해 보세요</p>
                     <Button type="button" variant="primary" disabled={!description.trim()} onClick={handleGenerateRepImage}>
                       {repImageState === 'loading' ? '생성 중...' : 'N크레딧으로 이미지 생성'}
                     </Button>
+                    {repImageError && <p className={styles.imageError}>{repImageError}</p>}
                   </>
                 )}
               </div>
@@ -186,23 +248,36 @@ function CharacterCreatePopup({ isOpen, onClose, onCreate }: CharacterCreatePopu
               <p className={styles.imageHint}>다양한 각도와 표정의 이미지를 추가하면 캐릭터를 더 일관되게 표현할 수 있어요.</p>
               {refImages.length > 0 && (
                 <div className={styles.refImageList}>
-                  {refImages.map((label) => (
-                    <span key={label} className={styles.refImageChip}>
-                      {label}
+                  {refImages.map((refImage) => (
+                    <span key={refImage.id} className={styles.refImageChip}>
+                      {refImage.label}
                     </span>
                   ))}
                 </div>
               )}
               {refImages.length < 3 && (
                 <div className={styles.refImageActions}>
-                  <Button type="button" variant="secondary" onClick={handleAddRefImage}>
-                    업로드
+                  <input
+                    ref={refImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className={styles.hiddenInput}
+                    onChange={handleUploadRefImage}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={isRefImageUploading}
+                    onClick={() => refImageInputRef.current?.click()}
+                  >
+                    {isRefImageUploading ? '업로드 중...' : '업로드'}
                   </Button>
                   <Button type="button" variant="primary" onClick={handleAddRefImage}>
                     N크레딧으로 이미지 생성
                   </Button>
                 </div>
               )}
+              {refImageError && <p className={styles.imageError}>{refImageError}</p>}
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router-dom'
+import type { Scene } from '../components/common/ScenePlanCard/ScenePlanCard'
 
 export type CreateFlow = 'story' | 'free'
 
@@ -7,6 +8,10 @@ type CreateFlowLocationState = {
   duration?: string
   ratio?: string
   retryCount?: number
+  startedAt?: number
+  scenes?: Scene[]
+  characterReferenceObjectKeys?: string[]
+  videoUrl?: string
 }
 
 function useCreateFlowState(): CreateFlowLocationState {
@@ -24,6 +29,10 @@ export function useCreateGenerationMeta(): {
   duration: string
   ratio: string
   retryCount: number
+  startedAt?: number
+  scenes?: Scene[]
+  characterReferenceObjectKeys?: string[]
+  videoUrl?: string
 } {
   const state = useCreateFlowState()
   return {
@@ -31,5 +40,9 @@ export function useCreateGenerationMeta(): {
     duration: state.duration ?? '20초',
     ratio: state.ratio ?? '16:9 가로형',
     retryCount: state.retryCount ?? 0,
+    startedAt: state.startedAt,
+    scenes: state.scenes,
+    characterReferenceObjectKeys: state.characterReferenceObjectKeys,
+    videoUrl: state.videoUrl,
   }
 }

@@ -248,6 +248,7 @@ export class AiService {
         status: job.status,
         errorMessage: job.error_message ?? undefined,
         downloadUrl,
+        objectKey: job.result_object_key,
       }
     }
 

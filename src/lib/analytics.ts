@@ -93,6 +93,10 @@ export function trackGenerationRetry() {
   trackEvent('generation_retry')
 }
 
+export function trackVideoCreationFailed() {
+  trackEvent('video_creation_failed')
+}
+
 export function trackReviewCompleted() {
   trackEvent('review_completed')
 }

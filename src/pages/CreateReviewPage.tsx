@@ -23,7 +23,8 @@ const REQUIRED_CREDIT = 24
 
 function CreateReviewPage() {
   const navigate = useNavigate()
-  const { flow, duration, ratio, retryCount } = useCreateGenerationMeta()
+  const { flow, duration, ratio, retryCount, scenes, characterReferenceObjectKeys, videoUrl } =
+    useCreateGenerationMeta()
   const briefPath = flow === 'free' ? '/create/free/brief' : '/create/settings'
   const [isInsufficientOpen, setInsufficientOpen] = useState(false)
 
@@ -38,12 +39,24 @@ function CreateReviewPage() {
       return
     }
     trackGenerationRetry()
-    navigate('/create/generating', { state: { flow, duration, ratio, retryCount: retryCount + 1 } })
+    navigate('/create/generating', {
+      state: {
+        flow,
+        duration,
+        ratio,
+        scenes,
+        characterReferenceObjectKeys,
+        retryCount: retryCount + 1,
+        startedAt: Date.now(),
+      },
+    })
   }
 
   function handleReviewCompleted() {
     trackReviewCompleted()
-    navigate('/create/publish', { state: { flow, duration, ratio, retryCount } })
+    navigate('/create/publish', {
+      state: { flow, duration, ratio, retryCount, scenes, characterReferenceObjectKeys, videoUrl },
+    })
   }
 
   return (
@@ -58,7 +71,7 @@ function CreateReviewPage() {
       {flow === 'free' && <Stepper current={4} />}
 
       <div className={styles.body}>
-        <VideoPreview width={600} height={337.5} contentWidth={206} progressPercent={19} />
+        <VideoPreview width={600} height={337.5} contentWidth={206} progressPercent={19} videoUrl={videoUrl} />
         <InfoCard title="영상 정보" items={VIDEO_INFO_ITEMS} />
       </div>
 

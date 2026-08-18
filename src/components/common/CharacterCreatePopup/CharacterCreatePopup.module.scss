@@ -147,6 +147,19 @@
   color: $color-text;
 }
 
+.imagePreview {
+  max-width: 100%;
+  max-height: 140px;
+  border-radius: $radius-base;
+  object-fit: cover;
+}
+
+.imageError {
+  margin: 0;
+  font-size: 12px;
+  color: $color-danger;
+}
+
 .hiddenInput {
   display: none;
 }
